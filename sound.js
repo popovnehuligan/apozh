@@ -106,5 +106,37 @@
     return raw.map(v => v / peak);
   }
 
-  globalThis.ApozhSound = { reverse, trim, normalize, split, join, resample, toWav, bars };
+  // Для передачи по сети: 24 кГц, 8 бит на отсчёт (μ-law, как в телефонии) — 24 КБ за секунду речи.
+  const TAPS = 47, LOW = Float32Array.from({ length: TAPS }, (_, i) => { // срез на 11 кГц при 48 кГц
+    const x = i - (TAPS - 1) / 2, f = 11 / 48;
+    const window = 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (TAPS - 1));
+    return window * (x ? Math.sin(2 * Math.PI * f * x) / (Math.PI * x) : 2 * f);
+  });
+  function lowpass(pcm) {
+    const half = (TAPS - 1) / 2;
+    return pcm.map((_, i) => {
+      let sum = 0;
+      for (let k = 0; k < TAPS; k++) sum += LOW[k] * (pcm[i + k - half] ?? 0);
+      return sum;
+    });
+  }
+  const MU = 255, LOG = Math.log1p(MU);
+
+  function pack(pcm48) {
+    const soft = lowpass(pcm48);
+    return Uint8Array.from({ length: Math.ceil(pcm48.length / 2) }, (_, i) => {
+      const v = Math.max(-1, Math.min(1, soft[i * 2]));
+      return Math.round((Math.sign(v) * Math.log1p(MU * Math.abs(v)) / LOG + 1) * 127.5);
+    });
+  }
+  function unpack(bytes) {
+    const wide = new Float32Array(bytes.length * 2);
+    bytes.forEach((b, i) => {
+      const y = b / 127.5 - 1;
+      wide[i * 2] = 2 * Math.sign(y) * Math.expm1(Math.abs(y) * LOG) / MU;
+    });
+    return lowpass(wide);
+  }
+
+  globalThis.ApozhSound = { reverse, trim, normalize, split, join, resample, toWav, bars, pack, unpack };
 })();

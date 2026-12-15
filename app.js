@@ -19,13 +19,14 @@
   const game = () => saved.game;
   const people = () => { const { host, singer } = G.roles(game()); return { host: game().names[host], singer: game().names[singer] }; };
 
-  function newTurn(practice) {
-    turn = { practice, word: null, own: false, original: null, heard: [], mine: [], i: 0, slow: false, result: null, flipped: false, listens: 0, hinted: false };
+  // net — обработчики сетевой игры (см. online.js); без них ход играется на этом устройстве.
+  function newTurn({ practice = false, net = null } = {}) {
+    turn = { practice, net, word: null, own: false, original: null, heard: [], mine: [], i: 0, slow: false, result: null, flipped: false, listens: 0, hinted: false };
     draw();
   }
   function draw() {
-    const used = turn.practice ? practiceUsed : game().used;
-    turn.word = G.drawWord(DECKS, saved.decks, used);
+    const used = turn.net ? turn.net.used : turn.practice ? practiceUsed : game().used;
+    turn.word = G.drawWord(DECKS, turn.net?.settings.decks ?? saved.decks, used);
     used.push(turn.word.text);
     turn.own = false;
     turn.original = null;
@@ -54,11 +55,11 @@
       <p role="status" id="say" data-idle="${idle}">${idle}</p></div>`;
   const live = () => `<div class="wave rest" id="live" aria-hidden="true"><div>${bars(Array(LIVE).fill(0))}</div></div>`;
   const error = () => '<p class="error" role="alert" id="error"></p>';
-  const bar = right => `<div class="bar"><button type="button" class="link" data-do="home">Выйти</button>${right ?? (turn?.practice ? '<span>Тренировка</span>' : `<span>Ход ${game().turn + 1} из ${game().rounds * game().names.length}</span>`)}</div>`;
+  const bar = right => `<div class="bar"><button type="button" class="link" data-do="home">Выйти</button>${right ?? (turn?.net ? turn.net.label() : turn?.practice ? '<span>Тренировка</span>' : `<span>Ход ${game().turn + 1} из ${game().rounds * game().names.length}</span>`)}</div>`;
   const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
   const points = n => `${n} ${plural(n, 'очко', 'очка', 'очков')}`;
-  const score = () => {
-    const list = G.standings(game()), top = Math.max(1, list[0].score);
+  const score = (g = game()) => {
+    const list = G.standings(g), top = Math.max(1, list[0].score);
     return `<ol class="score">${list.map(s => `<li><span>${esc(s.name)}</span><b>${s.score}</b><i style="--w:${s.score / top}"></i></li>`).join('')}</ol>`;
   };
 
@@ -76,7 +77,8 @@
         <div class="start">
           <p class="lead">Один записывает слово. Другой повторяет его задом наперёд. Запись переворачиваем ещё раз, и все гадают, что это было.</p>
           <div class="foot">
-            ${g ? btn('resume', `Продолжить: ход ${g.turn + 1} из ${g.rounds * g.names.length}`, 'main') + btn('setup', 'Новая игра') : btn('setup', 'Играть', 'main')}
+            ${g ? btn('resume', `Продолжить: ход ${g.turn + 1} из ${g.rounds * g.names.length}`, 'main') + btn('setup', 'Новая игра') : btn('setup', 'Играть на одном телефоне', 'main')}
+            ${btn('online', 'Играть по сети')}
             <div class="row">${btn('practice', 'Потренироваться')}${btn('rules', 'Правила')}</div>
             ${lan ? '<button type="button" class="link" data-do="phone">Играть с телефона</button>' : ''}
           </div>
@@ -85,7 +87,7 @@
 
     setup: ['yellow', () => `<main class="screen">
       ${bar('<span></span>')}
-      <form class="body" id="setup" novalidate>
+      <form class="body" id="setup" data-submit="begin" novalidate>
         <h1 tabindex="-1">Кто играет?</h1>
         <div class="panel">
           <ul class="names">${saved.names.map((n, i) => `<li><input class="field" name="name" maxlength="20" autocomplete="off" value="${esc(n)}" placeholder="Игрок ${i + 1}" aria-label="Имя, игрок ${i + 1}">
@@ -94,8 +96,7 @@
           <p class="small">Можно вписать и команды: тогда одна загадывает, другая повторяет хором.</p>
         </div>
         ${options()}
-        <fieldset><legend>Сколько кругов</legend><div class="chips">${[1, 2, 3, 5].map(n => chip('radio', 'rounds', n, n, saved.rounds === n)).join('')}</div>
-          <p class="small">В каждом круге каждый загадывает по одному разу.</p></fieldset>
+        ${rounds()}
         ${error()}
         <div class="foot">${btn('begin', 'Начать игру', 'main')}</div>
       </form></main>`],
@@ -207,13 +208,16 @@
     <fieldset><legend>Кусочки для повтора</legend><div class="chips">${Object.entries(CHUNKS).map(([id, [t]]) => chip('radio', 'chunk', id, t, saved.chunk === id)).join('')}</div>
       <p class="small">Чем короче кусочек, тем легче повторить.</p></fieldset>`;
 
+  const rounds = () => `<fieldset><legend>Сколько кругов</legend><div class="chips">${[1, 2, 3, 5].map(n => chip('radio', 'rounds', n, n, saved.rounds === n)).join('')}</div>
+    <p class="small">В каждом круге каждый загадывает по одному разу.</p></fieldset>`;
+
   // ---------- Отрисовка ----------
   function show(name = screen) {
     A.stop();
     cancelMic();
     const moved = name !== screen;
     screen = name;
-    const [tone, html] = VIEWS[name];
+    const [color, html] = VIEWS[name], tone = typeof color === 'function' ? color() : color;
     document.documentElement.dataset.tone = tone;
     $('#app').innerHTML = html();
     $('meta[name=theme-color]').content = { yellow: '#ffc800', blue: '#2337e6', orange: '#ff5d2b', pink: '#ff9dcb' }[tone];
@@ -327,11 +331,12 @@
       b.disabled = true;
       $('[data-wave=result]').classList.remove('mirrored');
       await new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750));
-      if (screen !== 'guess' || turn !== here) return;
+      if (!b.isConnected || turn !== here) return;
       b.disabled = false;
     }
     turn.listens++;
     await playClip(b);
+    if (here.net) return turn === here && here.net.listened();
     if (screen === 'guess' && turn === here) { const y = scrollY; show(); scrollTo(0, y); }
   }
 
@@ -348,16 +353,25 @@
   function startGame() {
     const names = saved.names.map((n, i) => n || `Игрок ${i + 1}`);
     saved.game = G.createGame({ names, rounds: saved.rounds });
-    newTurn(false);
+    newTurn();
     show('passHost');
+  }
+  function makeFile() {
+    if (turn.file) URL.revokeObjectURL(turn.file);
+    turn.file = URL.createObjectURL(new Blob([S.toWav(turn.result, A.RATE)], { type: 'audio/wav' }));
+  }
+  function cutPieces() {
+    turn.heard = S.split(S.reverse(turn.original), A.RATE, CHUNKS[turn.net?.settings.chunk ?? saved.chunk][1]).map(p => S.normalize(p));
+    turn.mine = [];
+    turn.i = 0;
   }
   function finishSinging() {
     turn.result = S.reverse(S.join(turn.mine, A.RATE));
-    if (turn.file) URL.revokeObjectURL(turn.file);
-    turn.file = URL.createObjectURL(new Blob([S.toWav(turn.result, A.RATE)], { type: 'audio/wav' }));
+    makeFile();
+    if (turn.net) return turn.net.sung();
     show(turn.practice ? 'reveal' : 'guess');
   }
-  const dialog = html => { const d = $('#dialog'); d.innerHTML = html + btn('close', 'Понятно', 'main'); d.showModal(); };
+  const dialog = (html, ok = 'Понятно') => { const d = $('#dialog'); d.innerHTML = html + btn('close', ok, 'main'); d.showModal(); };
 
   const DO = {
     home: () => { if (game() && G.isOver(game())) { saved.game = null; save(); } turn = null; show('home'); },
@@ -368,7 +382,7 @@
     },
     setup: () => show('setup'),
     practice: () => show('warmup'),
-    resume: () => { newTurn(false); show('passHost'); },
+    resume: () => { newTurn(); show('passHost'); },
     rules: () => dialog(`<h2>Правила</h2><ol>
       <li>Первый игрок тайно записывает слово, фразу или строчку песни.</li>
       <li>Игра переворачивает запись и режет её на кусочки.</li>
@@ -386,7 +400,7 @@
     add: () => { readSetup(); saved.names.push(''); save(); show(); [...document.querySelectorAll('[name=name]')].at(-1).focus(); },
     drop: b => { readSetup(); saved.names.splice(Number(b.dataset.i), 1); save(); show(); },
     begin: () => readSetup() ? startGame() : fail('Выбери хотя бы один набор слов.'),
-    beginPractice: () => { if (!readSetup()) return fail('Выбери хотя бы один набор слов.'); newTurn(true); show('secret'); },
+    beginPractice: () => { if (!readSetup()) return fail('Выбери хотя бы один набор слов.'); newTurn({ practice: true }); show('secret'); },
     rematch: startGame,
 
     openSecret: () => show('secret'),
@@ -396,9 +410,8 @@
     secretDone() {
       keepOwn();
       if (!turn.word.text) { $('#own').focus(); return fail('Напиши, что ты загадываешь: текст покажем в конце.'); }
-      turn.heard = S.split(S.reverse(turn.original), A.RATE, CHUNKS[saved.chunk][1]).map(p => S.normalize(p));
-      turn.mine = [];
-      turn.i = 0;
+      if (turn.net) return turn.net.recorded();
+      cutPieces();
       show(turn.practice ? 'repeat' : 'passSinger');
     },
     openRepeat: () => show('repeat'),
@@ -406,12 +419,13 @@
     nextPiece() {
       if (turn.i === turn.heard.length - 1) return finishSinging();
       turn.i++;
+      turn.net?.piece();
       show();
       scrollTo(0, 0);
       $('h1').focus({ preventScroll: true });
     },
 
-    play: b => b.dataset.clip === 'result' && screen === 'guess' ? listenResult(b) : playClip(b),
+    play: b => b.dataset.clip === 'result' && ['guess', 'netGuess'].includes(screen) ? listenResult(b) : playClip(b),
     hint: () => { turn.hinted = true; show(); },
     guessed(b) {
       const g = game(), who = b.dataset.i === undefined ? null : Number(b.dataset.i);
@@ -421,21 +435,28 @@
       save();
       show('reveal');
     },
-    next: () => { if (G.isOver(game())) return show('final'); newTurn(false); show('passHost'); },
+    next: () => { if (G.isOver(game())) return show('final'); newTurn(); show('passHost'); },
     again: () => { turn.mine = []; turn.i = 0; show('repeat'); },
-    practiceNext: () => { newTurn(true); show('secret'); },
+    practiceNext: () => { newTurn({ practice: true }); show('secret'); },
   };
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-do]');
     if (b && !b.disabled) DO[b.dataset.do](b);
   });
-  document.addEventListener('submit', e => { e.preventDefault(); if (screen === 'setup') DO.begin(); });
+  document.addEventListener('submit', e => { e.preventDefault(); DO[e.target.dataset.submit]?.(e.target); });
 
   // Телефон не должен гаснуть, пока его передают.
   const awake = () => navigator.wakeLock?.request('screen').catch(() => {});
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' ? awake() : (A.stop(), mic.state !== 'idle' && (cancelMic(), paintMic())));
   document.addEventListener('click', awake, { once: true });
+
+  // Всё, что нужно сетевому режиму.
+  globalThis.ApozhUI = {
+    VIEWS, DO, DECKS, CHUNKS, ICON, esc, btn, playBtn, wave, bigWord, bar, points, score, options, rounds, error,
+    show, fail, dialog, newTurn, cutPieces, makeFile, readSetup, saved, save,
+    get screen() { return screen; }, get turn() { return turn; }, set turn(t) { turn = t; },
+  };
 
   show('home');
   if (['localhost', '127.0.0.1'].includes(location.hostname))

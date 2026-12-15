@@ -15,6 +15,7 @@ const FILES = {
   '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css',
   '/sound.js': 'sound.js', '/game.js': 'game.js', '/words.js': 'words.js',
   '/audio.js': 'audio.js', '/qr.js': 'qr.js', '/app.js': 'app.js',
+  '/room.js': 'room.js', '/net.js': 'net.js', '/online.js': 'online.js',
 };
 const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 

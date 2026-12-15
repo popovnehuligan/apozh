@@ -124,3 +124,17 @@ dialog .btn { width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* Игра по сети */
+#link { position: sticky; top: 0; z-index: 5; background: var(--ink); color: #fff; padding: calc(10px + env(safe-area-inset-top)) 20px 10px; font-weight: 600; text-align: center; }
+.people { list-style: none; display: grid; gap: 6px; font-weight: 600; font-size: 18px; }
+small { font-size: 15px; font-weight: 400; }
+.invite { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; align-items: center; }
+.invite .qr { width: min(210px, 60vw); margin: 0; border-radius: 14px; overflow: hidden; }
+.invite .addr { text-align: left; font-weight: 400; }
+.answers { list-style: none; display: grid; gap: 14px; font-size: 18px; }
+.answers li { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.answers .main { min-height: 56px; font-size: 18px; }
+.verdict { font: 400 23px/1.2 var(--display); overflow-wrap: anywhere; }
+[data-live]:empty { display: none; }
+[data-live=answer], [data-live=judge], [data-live=piece] { display: grid; gap: 14px; }

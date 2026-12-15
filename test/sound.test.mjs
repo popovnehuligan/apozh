@@ -98,3 +98,23 @@ test('bars даёт n столбиков, самый громкий равен 1
   assert.equal(Math.max(...b), 1);
   assert.ok(b[0] < 0.3);
 });
+
+test('pack/unpack: голос сжимается в 8 раз и остаётся узнаваемым', () => {
+  const { pack, unpack } = globalThis.ApozhSound;
+  const n = 48000, voice = Float32Array.from({ length: n }, (_, i) =>
+    0.5 * Math.sin(i * 2 * Math.PI * 220 / 48000) + 0.2 * Math.sin(i * 2 * Math.PI * 3100 / 48000));
+  const bytes = pack(voice);
+  assert.ok(bytes instanceof Uint8Array && bytes.length === n / 2);
+  const back = unpack(bytes);
+  assert.equal(back.length, n);
+  let err = 0, sig = 0;
+  for (let i = 100; i < n - 100; i++) { err += (back[i] - voice[i]) ** 2; sig += voice[i] ** 2; }
+  assert.ok(10 * Math.log10(sig / err) > 25, `сигнал/шум ${(10 * Math.log10(sig / err)).toFixed(1)} дБ`);
+});
+
+test('pack срезает частоты выше 12 кГц, чтобы они не превратились в свист', () => {
+  const { pack, unpack } = globalThis.ApozhSound;
+  const hiss = Float32Array.from({ length: 48000 }, (_, i) => 0.5 * Math.sin(i * 2 * Math.PI * 17000 / 48000));
+  const rest = unpack(pack(hiss)).subarray(200, 47000);
+  assert.ok(Math.max(...rest) < 0.03, `осталось ${Math.max(...rest)}`);
+});
