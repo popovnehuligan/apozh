@@ -1,0 +1,7 @@
+{
+  "name": "apozh",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start": "node server.mjs --open", "test": "node --test test/*.test.mjs" }
+}
